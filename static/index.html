@@ -1,0 +1,99 @@
+<!-- static/index.html -->
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Machine Dashboard</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body { font-family: Arial, sans-serif; margin: 16px; max-width: 900px; }
+    .card { border: 1px solid #ddd; padding: 12px; border-radius: 8px; margin-bottom: 12px; }
+    button { padding: 8px 12px; margin-right: 6px; }
+    input[type=range] { width: 100%; }
+    .status { font-weight: bold; }
+  </style>
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+</head>
+<body>
+  <h2>Machine Dashboard</h2>
+
+  <div class="card">
+    <div>
+      <button onclick="sendCmd('start')">Start</button>
+      <button onclick="sendCmd('stop')">Stop</button>
+    </div>
+    <div style="margin-top:10px;">
+      <label>Speed: <span id="speedVal">0</span></label>
+      <input type="range" id="speed" min="0" max="100" value="0" oninput="onSpeedChange(this.value)">
+      <button onclick="applySpeed()">Apply Speed</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div>Running: <span id="running" class="status">false</span></div>
+    <div>RPM: <span id="rpm" class="status">0</span></div>
+    <div>Temperature: <span id="temp" class="status">0</span> °C</div>
+    <div>Last error: <span id="err">none</span></div>
+  </div>
+
+  <div class="card">
+    <h4>Raw Telemetry (last 10)</h4>
+    <pre id="log" style="max-height:200px; overflow:auto;"></pre>
+  </div>
+
+<script>
+  const socket = io();
+  const logEl = document.getElementById('log');
+
+  socket.on('connect', () => appendLog('connected'));
+  socket.on('disconnect', () => appendLog('disconnected'));
+  socket.on('status', (s) => updateStatus(s));
+  socket.on('telemetry', (t) => updateTelemetry(t));
+
+  function appendLog(txt) {
+    const now = new Date().toLocaleTimeString();
+    logEl.textContent = now + '  ' + txt + '\n' + logEl.textContent;
+    // keep limit
+    const lines = logEl.textContent.split('\n').slice(0, 60);
+    logEl.textContent = lines.join('\n');
+  }
+
+  function updateStatus(s) {
+    document.getElementById('running').textContent = s.running;
+    document.getElementById('rpm').textContent = s.rpm.toFixed ? s.rpm.toFixed(2) : s.rpm;
+    document.getElementById('temp').textContent = s.temperature.toFixed ? s.temperature.toFixed(2) : s.temperature;
+    document.getElementById('err').textContent = s.last_error || 'none';
+    document.getElementById('speed').value = s.speed;
+    document.getElementById('speedVal').textContent = s.speed;
+  }
+
+  function updateTelemetry(t) {
+    document.getElementById('running').textContent = t.running;
+    document.getElementById('rpm').textContent = t.rpm;
+    document.getElementById('temp').textContent = t.temperature;
+    document.getElementById('err').textContent = t.last_error || 'none';
+    document.getElementById('speedVal').textContent = t.speed;
+    appendLog(JSON.stringify(t));
+  }
+
+  function sendCmd(cmd) {
+    fetch('/api/command', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({cmd: cmd})
+    }).then(r => r.json()).then(j => appendLog('cmd '+cmd+' -> '+JSON.stringify(j))).catch(e => appendLog('err: '+e));
+  }
+
+  function onSpeedChange(v) { document.getElementById('speedVal').textContent = v; }
+
+  function applySpeed() {
+    const v = document.getElementById('speed').value;
+    fetch('/api/command', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({cmd:'set_speed', arg: v})
+    }).then(r => r.json()).then(j => appendLog('set_speed -> '+JSON.stringify(j))).catch(e => appendLog('err: '+e));
+  }
+</script>
+</body>
+</html>
